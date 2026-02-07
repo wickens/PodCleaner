@@ -13,6 +13,8 @@ public sealed class AppConfig
     public int NetworkRetryCount { get; set; } = 3;
     public int NetworkRetryDelaySeconds { get; set; } = 2;
     public string PublicMediaBaseUrl { get; set; } = "https://example.com/podcasts";
+    public WhisperCppConfig? WhisperCpp { get; set; }
+    public OpenAiConfig? OpenAi { get; set; }
     public WebDavConfig? WebDav { get; set; }
     public List<PodcastConfig> Podcasts { get; set; } = new();
 
@@ -48,6 +50,7 @@ public sealed class PodcastConfig
     public string? OutputFeedFileName { get; set; } = "feed.xml";
     public int EpisodesToProcess { get; set; } = 1;
     public List<string>? SponsorChapterPrefixes { get; set; } = new() { "Sponsor" };
+    public List<AdKeywordRuleConfig>? AdKeywordRules { get; set; }
 
     // Backward compatibility with old single-prefix config.
     [JsonPropertyName("sponsorChapterPrefix")]
@@ -71,6 +74,50 @@ public sealed class PodcastConfig
 
         return Array.Empty<string>();
     }
+
+    public IReadOnlyList<AdKeywordRuleConfig> GetAdKeywordRules()
+    {
+        if (AdKeywordRules is null || AdKeywordRules.Count == 0)
+        {
+            return Array.Empty<AdKeywordRuleConfig>();
+        }
+
+        return AdKeywordRules
+            .Where(static r => !string.IsNullOrWhiteSpace(r.StartPhrase) && !string.IsNullOrWhiteSpace(r.EndPhrase))
+            .Select(static r => new AdKeywordRuleConfig
+            {
+                Name = string.IsNullOrWhiteSpace(r.Name) ? "Ad segment" : r.Name.Trim(),
+                StartPhrase = r.StartPhrase.Trim(),
+                EndPhrase = r.EndPhrase.Trim(),
+                Notes = r.Notes?.Trim()
+            })
+            .ToList();
+    }
+}
+
+public sealed class AdKeywordRuleConfig
+{
+    public string? Name { get; set; }
+    public string StartPhrase { get; set; } = string.Empty;
+    public string EndPhrase { get; set; } = string.Empty;
+    public string? Notes { get; set; }
+}
+
+public sealed class WhisperCppConfig
+{
+    public string Command { get; set; } = "whisper-cli";
+    public string ModelPath { get; set; } = string.Empty;
+    public string Language { get; set; } = "en";
+    public int Threads { get; set; } = 4;
+    public string? ExtraArgs { get; set; }
+}
+
+public sealed class OpenAiConfig
+{
+    public string? ApiKey { get; set; }
+    public string Model { get; set; } = "gpt-4o-mini";
+    public string BaseUrl { get; set; } = "https://api.openai.com/v1";
+    public int TimeoutSeconds { get; set; } = 120;
 }
 
 public sealed class WebDavConfig

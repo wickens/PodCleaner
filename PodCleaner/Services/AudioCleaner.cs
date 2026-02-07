@@ -12,15 +12,50 @@ public sealed class AudioCleaner
         string outputFilePath,
         IReadOnlyCollection<string> chapterPrefixes)
     {
-        var normalizedPrefixes = NormalizePrefixes(chapterPrefixes);
         var probe = await ProbeAsync(inputFilePath);
+        var normalizedPrefixes = NormalizePrefixes(chapterPrefixes);
         var excludedRanges = probe.Chapters
             .Where(c => IsSponsorChapter(c.Title, normalizedPrefixes))
             .Select(c => new TimeRange(c.StartTime, c.EndTime))
-            .OrderBy(r => r.Start)
             .ToList();
 
-        if (excludedRanges.Count == 0)
+        await RemoveSectionsAsyncInternal(
+            inputFilePath,
+            outputFilePath,
+            probe,
+            excludedRanges,
+            normalizedPrefixes);
+    }
+
+    public async Task RemoveSectionsAsync(
+        string inputFilePath,
+        string outputFilePath,
+        IReadOnlyCollection<(double StartSeconds, double EndSeconds)> excludedRanges,
+        IReadOnlyCollection<string>? chapterPrefixesToDrop = null)
+    {
+        var probe = await ProbeAsync(inputFilePath);
+        var exclusions = excludedRanges
+            .Select(static r => new TimeRange(r.StartSeconds, r.EndSeconds))
+            .ToList();
+        var normalizedPrefixes = NormalizePrefixes(chapterPrefixesToDrop ?? Array.Empty<string>());
+        await RemoveSectionsAsyncInternal(
+            inputFilePath,
+            outputFilePath,
+            probe,
+            exclusions,
+            normalizedPrefixes);
+    }
+
+    private async Task RemoveSectionsAsyncInternal(
+        string inputFilePath,
+        string outputFilePath,
+        AudioProbeResult probe,
+        IReadOnlyCollection<TimeRange> exclusions,
+        IReadOnlyCollection<string> chapterPrefixesToDrop)
+    {
+        var mergedExclusions = NormalizeAndMergeRanges(exclusions, probe.DurationSeconds);
+
+        if (mergedExclusions.Count == 0)
         {
             if (string.Equals(Path.GetExtension(inputFilePath), Path.GetExtension(outputFilePath), StringComparison.OrdinalIgnoreCase))
             {
@@ -34,14 +69,13 @@ public sealed class AudioCleaner
             return;
         }
 
-        var mergedExclusions = MergeRanges(excludedRanges);
         var keepRanges = BuildKeepRanges(mergedExclusions, probe.DurationSeconds);
         if (keepRanges.Count == 0)
         {
             throw new InvalidOperationException("All audio was excluded. Refusing to write an empty episode.");
         }
 
-        var adjustedChapters = BuildAdjustedChapters(probe.Chapters, keepRanges, mergedExclusions, normalizedPrefixes);
+        var adjustedChapters = BuildAdjustedChapters(probe.Chapters, keepRanges, mergedExclusions, chapterPrefixesToDrop);
         var workDirectory = Path.Combine(Path.GetTempPath(), $"podcleaner-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workDirectory);
 
@@ -283,6 +317,18 @@ public sealed class AudioCleaner
         }
 
         return merged;
+    }
+
+    private static List<TimeRange> NormalizeAndMergeRanges(IReadOnlyCollection<TimeRange> ranges, double durationSeconds)
+    {
+        var normalized = ranges
+            .Select(r => new TimeRange(
+                Math.Max(0, Math.Min(durationSeconds, r.Start)),
+                Math.Max(0, Math.Min(durationSeconds, r.End))))
+            .Where(r => r.End - r.Start >= 0.25)
+            .OrderBy(r => r.Start)
+            .ToList();
+        return MergeRanges(normalized);
     }
 
     private static List<TimeRange> BuildKeepRanges(List<TimeRange> exclusions, double durationSeconds)

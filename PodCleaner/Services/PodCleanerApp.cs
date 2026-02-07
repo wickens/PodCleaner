@@ -9,6 +9,8 @@ public sealed class PodCleanerApp
     private readonly FeedReader _feedReader;
     private readonly MediaDownloader _mediaDownloader;
     private readonly AudioCleaner _audioCleaner;
+    private readonly TranscriptService _transcriptService;
+    private readonly AdSegmentDetector _adSegmentDetector;
     private readonly StateStore _stateStore;
     private readonly RssWriter _rssWriter;
     private readonly WebDavUploader _webDavUploader;
@@ -25,6 +27,8 @@ public sealed class PodCleanerApp
         _feedReader = new FeedReader(_retryOptions);
         _mediaDownloader = new MediaDownloader(_retryOptions);
         _audioCleaner = new AudioCleaner();
+        _transcriptService = new TranscriptService();
+        _adSegmentDetector = new AdSegmentDetector();
         _stateStore = new StateStore(config.StateFilePath);
         _rssWriter = new RssWriter();
         _webDavUploader = new WebDavUploader(_retryOptions);
@@ -40,7 +44,7 @@ public sealed class PodCleanerApp
     {
         ValidateGlobalConfig();
         using var runLock = SingleInstanceLock.Acquire(_config.LockFilePath);
-        await EnsurePreflightAsync();
+        await EnsurePreflightAsync(_config);
 
         Directory.CreateDirectory(_config.TempDirectory);
         var state = await _stateStore.LoadAsync();
@@ -66,6 +70,7 @@ public sealed class PodCleanerApp
         var outputFeedFileName = podcastConfig.OutputFeedFileName ?? "feed.xml";
         var outputFeedPath = Path.Combine(outputDirectory, outputFeedFileName);
         var chapterPrefixes = podcastConfig.GetChapterPrefixes();
+        var adKeywordRules = podcastConfig.GetAdKeywordRules();
 
         await ApplyRetentionPolicyAsync(outputDirectory, podcastConfig, podcastState, podcastKey, retentionCutoffUtc);
 
@@ -86,7 +91,13 @@ public sealed class PodCleanerApp
 
             Console.WriteLine($"Cleaning episode: {episode.Title}");
             var stopwatch = Stopwatch.StartNew();
-            var processedEpisode = await ProcessEpisodeAsync(outputDirectory, podcastConfig, episode, podcastState, chapterPrefixes);
+            var processedEpisode = await ProcessEpisodeAsync(
+                outputDirectory,
+                podcastConfig,
+                episode,
+                podcastState,
+                chapterPrefixes,
+                adKeywordRules);
             stopwatch.Stop();
             Console.WriteLine($"Cleaned in {stopwatch.Elapsed.TotalSeconds:F2}s: {episode.Title}");
             anyNewProcessed = true;
@@ -194,7 +205,8 @@ public sealed class PodCleanerApp
         PodcastConfig podcastConfig,
         PodcastEpisode episode,
         PodcastState podcastState,
-        IReadOnlyCollection<string> chapterPrefixes)
+        IReadOnlyCollection<string> chapterPrefixes,
+        IReadOnlyList<AdKeywordRuleConfig> adKeywordRules)
     {
         var episodeTempDirectory = Path.Combine(_config.TempDirectory, $"{SlugifyForPath(podcastConfig.Name)}-{SanitizeFileName(episode.Id)}");
         Directory.CreateDirectory(episodeTempDirectory);
@@ -208,7 +220,37 @@ public sealed class PodCleanerApp
             var outputExtension = NormalizeOutputExtension(sourceExtension);
             var outputFileName = $"{SanitizeFileName(episode.Title)}-{ShortHash(episode.Id)}{outputExtension}";
             var outputFilePath = Path.Combine(outputDirectory, outputFileName);
-            await _audioCleaner.RemoveSponsorChaptersAsync(sourceFilePath, outputFilePath, chapterPrefixes);
+
+            if (adKeywordRules.Count > 0)
+            {
+                var whisperConfig = _config.WhisperCpp
+                    ?? throw new InvalidOperationException("whisperCpp config is required when using adKeywordRules.");
+                var openAiConfig = _config.OpenAi
+                    ?? throw new InvalidOperationException("openAi config is required when using adKeywordRules.");
+
+                Console.WriteLine($"Transcribing episode with whisper-cpp: {episode.Title}");
+                var transcriptWorkDirectory = Path.Combine(episodeTempDirectory, "transcript");
+                var transcript = await _transcriptService.TranscribeAsync(sourceFilePath, transcriptWorkDirectory, whisperConfig);
+                Console.WriteLine($"Transcript segments: {transcript.Segments.Count}");
+
+                Console.WriteLine($"Detecting ad ranges with OpenAI: {episode.Title}");
+                var adRanges = await _adSegmentDetector.DetectRangesAsync(adKeywordRules, transcript, openAiConfig);
+                Console.WriteLine($"Detected ad ranges: {adRanges.Count}");
+                foreach (var range in adRanges)
+                {
+                    Console.WriteLine(
+                        $"  - {range.RuleName}: {range.StartSeconds:F2}s -> {range.EndSeconds:F2}s (confidence {range.Confidence:F2})");
+                }
+
+                var exclusions = adRanges
+                    .Select(static r => (r.StartSeconds, r.EndSeconds))
+                    .ToList();
+                await _audioCleaner.RemoveSectionsAsync(sourceFilePath, outputFilePath, exclusions);
+            }
+            else
+            {
+                await _audioCleaner.RemoveSponsorChaptersAsync(sourceFilePath, outputFilePath, chapterPrefixes);
+            }
 
             var outputContentType = DetectContentType(outputExtension, episode.EnclosureType);
             var outputFileSize = new FileInfo(outputFilePath).Length;
@@ -296,6 +338,27 @@ public sealed class PodCleanerApp
         {
             throw new InvalidOperationException($"Podcast '{podcast.Name}' has an invalid FeedUrl: {podcast.FeedUrl}");
         }
+
+        var adKeywordRules = podcast.GetAdKeywordRules();
+        if (adKeywordRules.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var rule in adKeywordRules)
+        {
+            if (string.IsNullOrWhiteSpace(rule.StartPhrase) || string.IsNullOrWhiteSpace(rule.EndPhrase))
+            {
+                throw new InvalidOperationException($"Podcast '{podcast.Name}' has an invalid adKeywordRules entry.");
+            }
+        }
+
+        if (podcast.GetChapterPrefixes().Count > 0)
+        {
+            Console.WriteLine(
+                $"Podcast '{podcast.Name}' has both sponsorChapterPrefixes and adKeywordRules. " +
+                "adKeywordRules take precedence.");
+        }
     }
 
     private void ValidateGlobalConfig()
@@ -349,15 +412,40 @@ public sealed class PodCleanerApp
                 throw new InvalidOperationException($"WebDav BaseUrl is invalid: {_config.WebDav.BaseUrl}");
             }
         }
+
+        if (!RequiresTranscriptAdDetection())
+        {
+            return;
+        }
+
+        if (_config.WhisperCpp is null)
+        {
+            throw new InvalidOperationException("whisperCpp config is required when any podcast uses adKeywordRules.");
+        }
+
+        if (string.IsNullOrWhiteSpace(_config.WhisperCpp.ModelPath))
+        {
+            throw new InvalidOperationException("whisperCpp.modelPath is required when using adKeywordRules.");
+        }
+
+        if (_config.OpenAi is null)
+        {
+            throw new InvalidOperationException("openAi config is required when any podcast uses adKeywordRules.");
+        }
     }
 
-    private static async Task EnsurePreflightAsync()
+    private static async Task EnsurePreflightAsync(AppConfig config)
     {
         await EnsureCommandWorksAsync("ffmpeg", "-version");
         await EnsureCommandWorksAsync("ffprobe", "-version");
+        if (config.Podcasts.Any(p => p.GetAdKeywordRules().Count > 0))
+        {
+            var whisperCommand = config.WhisperCpp?.Command ?? "whisper-cli";
+            await EnsureCommandWorksAsync(whisperCommand, "--help", allowNonZeroExit: true);
+        }
     }
 
-    private static async Task EnsureCommandWorksAsync(string command, string args)
+    private static async Task EnsureCommandWorksAsync(string command, string args, bool allowNonZeroExit = false)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -371,12 +459,15 @@ public sealed class PodCleanerApp
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Unable to execute required command: {command}");
         await process.WaitForExitAsync();
-        if (process.ExitCode != 0)
+        if (!allowNonZeroExit && process.ExitCode != 0)
         {
             var error = await process.StandardError.ReadToEndAsync();
             throw new InvalidOperationException($"{command} preflight failed: {error}".Trim());
         }
     }
+
+    private bool RequiresTranscriptAdDetection() =>
+        _config.Podcasts.Any(p => p.GetAdKeywordRules().Count > 0);
 
     private static PodcastState GetPodcastState(ProcessedState state, string podcastName)
     {
