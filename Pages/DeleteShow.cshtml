@@ -1,0 +1,16 @@
+@page
+@model PodcastStudio.Pages.DeleteShowModel
+@{ ViewData["Title"] = "Delete show"; }
+<div class="editor-shell">
+    <a class="back-link" asp-page="/EditShow" asp-route-id="@Model.Show.Id">← Back to show settings</a>
+    <h1>Delete @Model.Title?</h1>
+    <p class="settings-intro">This removes the show and its local feed from Perfect Pod and stops future updates.</p>
+    <form method="post" asp-route-id="@Model.Show.Id" class="show-form">
+        <div asp-validation-summary="ModelOnly" class="error validation-panel" role="alert"></div>
+        <p>Files already published to Fastmail will stay there until you remove them from Fastmail.</p>
+        <div class="editor-actions">
+            <a class="cancel-link" asp-page="/EditShow" asp-route-id="@Model.Show.Id">Cancel</a>
+            <button type="submit" class="danger-button">Delete show</button>
+        </div>
+    </form>
+</div>

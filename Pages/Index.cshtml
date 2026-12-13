@@ -1,0 +1,40 @@
+@page
+@model PodcastStudio.Pages.IndexModel
+@inject PodcastStudio.Services.WebDavSettingsStore PublishingSettings
+@inject PodcastStudio.Services.ManualProcessQueue ProcessQueue
+@inject PodcastStudio.Services.ProcessingProgress Progress
+@{ ViewData["Title"] = "Your shows"; var publishing = await PublishingSettings.LoadAsync(); var publishingEnabled = !string.IsNullOrWhiteSpace(publishing.FeedWebDavUrl) || !string.IsNullOrWhiteSpace(publishing.PublicFeedUrl); }
+<div class="shell">
+  <div class="heading"><div><span class="eyebrow">YOUR LIBRARY</span><h1>Make space for<br /><em>better listening.</em></h1><p>Your podcasts, the way you want them.</p></div><a class="add-link" href="#add">+ Add a show</a></div>
+  @if (TempData["Notice"] is string notice) { <p class="success" role="status">@notice</p> }
+  <div class="section-heading"><div><span class="eyebrow">YOUR COLLECTION</span><h2>Shows <span class="count">@Model.Shows.Count.ToString("00")</span></h2></div><span class="muted">Scheduled updates enabled</span></div>
+  @if (Model.Shows.Count == 0) { <div class="empty"><div class="empty-icon">◒</div><h3>Your library starts here</h3><p>Add an RSS feed below to create your first show.</p></div> }
+  <div asp-validation-summary="All" class="error" role="alert"></div>
+  <div class="show-grid">
+  @foreach (var show in Model.Shows) {
+    var currentProgress = Progress.Get(show.Id);
+    var processing = ProcessQueue.IsPending(show.Id) || currentProgress is not null;
+    <article class="show-card" data-show-id="@show.Id" data-was-processing="@(processing ? "true" : "false")">
+      <div class="cover">@if (!string.IsNullOrWhiteSpace(show.ArtworkUrl)) { <img src="@show.ArtworkUrl" alt="" /> } else { <span>◒</span> }</div>
+      <div class="show-details">
+        <span class="eyebrow">PODCAST</span><h3>@(string.IsNullOrWhiteSpace(show.Name) ? "Loading show…" : show.Name)</h3>
+        <p class="run-status" role="status">@(currentProgress?.Stage ?? (processing ? "Queued for processing…" : (show.LastError ?? (show.LastSuccess.HasValue ? $"Updated {show.LastSuccess.Value.ToLocalTime():dd MMM, HH:mm}" : "Waiting for first update"))))</p>
+        <div class="progress-panel" data-progress-panel hidden="@(currentProgress is null)"><p class="progress-episode" data-progress-episode></p><progress max="100" data-progress-bar aria-label="Current processing step"></progress><p class="progress-detail" data-progress-detail></p></div>
+        @if (show.PublishedFeedUrl is not null) {
+          <div class="feed-location published"><strong>Published to Fastmail</strong><span>Copy the last successfully published feed URL.</span>@if (!publishingEnabled) { <span>Publishing settings are not configured; this link may be out of date.</span> }</div>
+        } else if (publishingEnabled) {
+          <div class="feed-location pending"><strong>Fastmail feed not yet verified</strong><span>@(show.LastError is null ? "Select Process now to publish this show." : "Check the error above. The feed may already have been uploaded.")</span><a asp-page="/Settings">Publishing settings →</a></div>
+        } else {
+          <div class="feed-location local"><strong>Local feed only</strong><span>Fastmail publishing isn’t configured. This URL works only where this app is reachable.</span><a asp-page="/Settings">Set up Fastmail →</a></div>
+        }
+        <div class="actions">
+          @if (show.PublishedFeedUrl is not null || (!publishingEnabled && show.LastSuccess.HasValue)) { <button type="button" class="secondary copy" data-path="@(show.PublishedFeedUrl ?? $"/feed/private/{show.Token}")">Copy feed URL</button> }
+          <form method="post" asp-page-handler="ProcessNow"><input type="hidden" name="id" value="@show.Id" /><button type="submit" class="text-button" disabled="@processing" data-process-button>Process now ↻</button></form>
+          <a class="text-link" asp-page="/EditShow" asp-route-id="@show.Id">Edit show →</a>
+        </div>
+      </div>
+    </article>
+  }
+  </div>
+<section id="add" class="add-section"><div><span class="eyebrow">SOMETHING NEW</span><h2>Add a show.</h2><p>Paste an Apple Podcasts link or the publisher’s RSS feed, then set your filters.</p></div><form method="post" asp-page-handler="Add" class="show-form"><div asp-validation-summary="All" class="error"></div><div class="tab-buttons" data-tabs hidden><button type="button" data-tab="general" aria-selected="true">General settings</button><button type="button" data-tab="chapters" aria-selected="false">Chapter settings</button></div><div class="tab-panel" data-tab-panel="general"><label asp-for="Name">Show title <span>optional; defaults to the original</span></label><input asp-for="Name" placeholder="Use the original show title" /><label asp-for="SourceUrl">Apple Podcasts or RSS URL</label><div class="lookup-row"><input asp-for="SourceUrl" type="url" placeholder="https://podcasts.apple.com/…" required /><button type="submit" asp-page-handler="Lookup" formnovalidate class="lookup-button">Find RSS</button></div><p class="field-hint">Paste an Apple Podcasts show link and select Find RSS, or enter an RSS feed directly.</p>@if (Model.LookupMessage != null) { <p class="success" role="status">@Model.LookupMessage</p> }<div class="form-row"><div><label asp-for="MinimumMinutes">Minimum duration <span>minutes</span></label><input asp-for="MinimumMinutes" type="number" min="0" max="10000" /></div><div><label asp-for="ArtworkUrl">Show artwork <span>image URL</span></label><input asp-for="ArtworkUrl" type="url" placeholder="https://..." /></div></div><label asp-for="ExcludedTitles">Exclude episode titles <span>one phrase per line</span></label><textarea asp-for="ExcludedTitles" rows="3" placeholder="e.g. trailer"></textarea></div><div class="tab-panel" data-tab-panel="chapters"><fieldset class="chapter-settings"><legend>Chapter removal</legend><label class="check-label"><input asp-for="ChapterCleaningEnabled" type="checkbox" /> Remove chapters by title</label><label asp-for="ChapterKeywords">Chapter title contains <span>one phrase per line</span></label><textarea asp-for="ChapterKeywords" rows="2" placeholder="sponsor"></textarea><label asp-for="ChapterMatchMode">Chapter title matching</label><select asp-for="ChapterMatchMode"><option value="contains">Contains</option><option value="starts-with">Starts with</option></select><label asp-for="EpisodesToProcess">Recent episodes to process</label><input asp-for="EpisodesToProcess" type="number" min="1" max="100" /><label asp-for="ChapterEndPaddingSeconds">Extra time after matching chapter <span>seconds</span></label><input asp-for="ChapterEndPaddingSeconds" type="number" min="0" max="30" step="0.1" /><p class="field-hint">Increase this if you hear the end of a removed chapter. This also removes that much audio from the following chapter.</p></fieldset></div><button type="submit">Add show <span>↗</span></button></form></section></div>
+

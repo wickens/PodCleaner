@@ -1,0 +1,16 @@
+@page
+@model PodcastStudio.Pages.SettingsModel
+@{ ViewData["Title"] = "Publishing settings"; }
+<div class="settings-shell"><a class="back-link" asp-page="/Index">← Your shows</a><span class="eyebrow">PUBLISHING</span><h1>Fastmail settings.</h1><p class="settings-intro">Publish your generated feeds and cleaned audio to Fastmail. Your NAS only needs an outgoing connection.</p>
+@if (Model.Message != null) { <p class="success" role="status">@Model.Message</p> }
+<form method="post" class="show-form"><div asp-validation-summary="All" class="error" role="alert"></div>
+<label asp-for="Username">Fastmail username</label><input asp-for="Username" autocomplete="username" required />
+<label asp-for="Password">Fastmail app password</label><input asp-for="Password" type="password" autocomplete="new-password" placeholder="@(Model.HasPassword ? "Leave blank to keep the saved password" : "Enter your app password")" />
+<p class="field-hint">The password is encrypted on disk. Use HTTPS or a VPN when opening this dashboard remotely.</p>
+<h2>Feed folder</h2><p class="field-hint">Enter the Fastmail folder path from your old configuration, or its full WebDAV URL. The public URL must point to the same folder.</p>
+<label asp-for="FeedWebDavUrl">Fastmail WebDAV feed folder path or URL</label><input asp-for="FeedWebDavUrl" type="text" placeholder="username/files/podcasts" required /><p class="field-hint">A folder path is added to https://webdav.fastmail.com/ when you save.</p>
+<label asp-for="PublicFeedUrl">Public feed folder URL</label><input asp-for="PublicFeedUrl" type="url" placeholder="https://feeds.example.com/private/" required />
+<h2>Media folder</h2><p class="field-hint">Required only if you enable chapter removal.</p>
+<label asp-for="MediaWebDavUrl">Fastmail WebDAV media folder path or URL</label><input asp-for="MediaWebDavUrl" type="text" placeholder="username/files/podcasts/media" />
+<label asp-for="PublicMediaUrl">Public media folder URL</label><input asp-for="PublicMediaUrl" type="url" placeholder="https://feeds.example.com/private/media/" />
+<button type="submit">Save publishing settings <span>→</span></button></form></div>

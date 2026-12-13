@@ -1,0 +1,7 @@
+@page
+@model PodcastStudio.Pages.ActivityModel
+@{ ViewData["Title"] = "Activity"; }
+<div class="settings-shell"><a class="back-link" asp-page="/Index">← Your shows</a><span class="eyebrow">HISTORY</span><h1>Activity.</h1><p class="settings-intro">Schedule checks, processing runs and deleted shows from the last 30 days. Shows are fetched when they are due or manually queued. For detailed processing stages, check the container logs.</p><div class="show-form">
+@if (Model.Entries.Count == 0) { <p>No activity yet.</p> }
+@foreach (var entry in Model.Entries) { <div class="activity-entry"><strong>@entry.Show</strong> <span>@entry.Outcome</span><p>@entry.Detail</p><time datetime="@entry.At.ToString("O")">@entry.At.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</time></div> }
+</div></div>

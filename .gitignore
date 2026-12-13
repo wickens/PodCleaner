@@ -1,60 +1,28 @@
-# Local runtime artifacts
-*.log
-state/
-tmp/
-output/
-
-
-############################
-# .NET build / runtime crap
-############################
-[Bb]in/
-[Oo]bj/
-[Dd]ebug/
-[Rr]elease/
-x64/
-x86/
-[Aa]rm/
-[Aa]rm64/
-artifacts/
-[Ll]og/
-
-############################
-# IDE / editor files
-############################
+# Build output and IDE state
+**/bin/
+**/obj/
+**/publish/
 .vs/
-.idea/
 .vscode/
+.idea/
 *.user
 *.suo
 *.userosscache
 *.sln.docstates
 
-############################
-# Test / coverage output
-############################
-TestResults/
-*.trx
-*.coverage
-*.coveragexml
+# Local configuration, credentials, and application data
+.env
+.env.*
+!.env.example
+**/data/
+publishing-settings.md
+*.pfx
+*.p12
+*.key
+*.pem
 
-############################
-# Publish output
-############################
-**/publish/
-**/app.publish/
-
-############################
-# App settings (secrets)
-############################
-appsettings.json
-appsettings.pi.json
-
-# Allow example/template
-!appsettings.example.json
-
-############################
-# OS junk
-############################
+# Logs and temporary files
+*.log
+*.tmp
 .DS_Store
 Thumbs.db

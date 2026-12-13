@@ -1,0 +1,19 @@
+@page
+@model PodcastStudio.Pages.EditShowModel
+@{ ViewData["Title"] = "Edit show"; }
+<div class="editor-shell"><a class="back-link" asp-page="/Index">← Back to your shows</a><span class="eyebrow">YOUR SHOW</span><h1>Edit show.</h1><p class="settings-intro">Adjust the feed, filters, and artwork for this show. Saving queues a fresh update.</p>
+<form method="post" class="show-form editor-form"><div asp-validation-summary="All" class="error validation-panel" role="alert"></div><input asp-for="Input.Id" type="hidden" />
+<div class="tab-buttons" data-tabs hidden><button type="button" data-tab="general" aria-selected="true">General settings</button><button type="button" data-tab="chapters" aria-selected="false">Chapter settings</button></div><div class="tab-panel" data-tab-panel="general"><section><h2>Show details</h2><p class="field-hint">Choose how the show appears in your podcast player.</p>
+<label asp-for="Input.Title">Show title</label><input asp-for="Input.Title" maxlength="100" required /><span asp-validation-for="Input.Title" class="error"></span>
+<label asp-for="Input.SourceUrl">Apple Podcasts or RSS URL</label><input asp-for="Input.SourceUrl" type="url" required /><span asp-validation-for="Input.SourceUrl" class="error"></span>
+<label asp-for="Input.ArtworkUrl">Show artwork <span>image URL, optional</span></label><input asp-for="Input.ArtworkUrl" type="url" placeholder="https://…" /><span asp-validation-for="Input.ArtworkUrl" class="error"></span></section>
+<section><h2>Episode filters</h2><p class="field-hint">Exclude whole episodes before processing audio.</p>
+<label asp-for="Input.MinimumMinutes">Minimum duration <span>minutes</span></label><input asp-for="Input.MinimumMinutes" type="number" min="0" max="10000" /><span asp-validation-for="Input.MinimumMinutes" class="error"></span>
+<label asp-for="Input.ExcludedTitles">Exclude episode titles <span>one phrase per line</span></label><textarea asp-for="Input.ExcludedTitles" rows="3" placeholder="e.g. trailer"></textarea></section>
+</div><div class="tab-panel" data-tab-panel="chapters"><section><h2>Chapter removal</h2><label class="check-label"><input asp-for="Input.ChapterEnabled" type="checkbox" /> Remove matching chapters</label><div data-chapter-options>
+<label asp-for="Input.ChapterKeywords">Chapter title filters <span>one phrase per line</span></label><textarea asp-for="Input.ChapterKeywords" rows="3" placeholder="Sponsor&#10;Store"></textarea><span asp-validation-for="Input.ChapterKeywords" class="error"></span>
+<label asp-for="Input.ChapterMatchMode">Match chapter titles</label><select asp-for="Input.ChapterMatchMode"><option value="contains">Contains a filter</option><option value="starts-with">Starts with a filter</option></select>
+<label asp-for="Input.EpisodesToProcess">Recent episodes to process</label><input asp-for="Input.EpisodesToProcess" type="number" min="1" max="100" /><span asp-validation-for="Input.EpisodesToProcess" class="error"></span>
+<label asp-for="Input.ChapterPadding">Extra time after a removed chapter <span>seconds</span></label><input asp-for="Input.ChapterPadding" type="number" min="0" max="30" step="0.1" /><span asp-validation-for="Input.ChapterPadding" class="error"></span><p class="field-hint">Increase this if the end of a removed chapter is still audible. It removes that much audio from the following chapter.</p></div></section>
+</div><div class="editor-actions"><a class="cancel-link" asp-page="/Index">Cancel</a><button type="submit">Save and process <span>→</span></button></div></form>
+<div class="show-form delete-panel"><a class="delete-link" asp-page="/DeleteShow" asp-route-id="@Model.Input.Id">Delete show</a></div></div>

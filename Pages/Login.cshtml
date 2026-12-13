@@ -1,0 +1,7 @@
+@page
+@model PodcastStudio.Pages.LoginModel
+@{ ViewData["Title"] = "Sign in"; }
+<div class="login-card"><span class="eyebrow">PERFECT POD</span><h1>Welcome back.</h1><p>Sign in to manage your shows.</p>
+<form method="post"><label asp-for="Password">Password</label><input asp-for="Password" type="password" autocomplete="current-password" required />
+@if (Model.Error != null) { <p class="error">@Model.Error</p> }
+<button type="submit">Sign in <span>→</span></button></form></div>

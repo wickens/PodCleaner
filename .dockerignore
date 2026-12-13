@@ -1,0 +1,11 @@
+.git
+bin
+obj
+data
+.env
+.env.*
+publishing-settings.md
+*.pfx
+*.p12
+*.key
+*.pem

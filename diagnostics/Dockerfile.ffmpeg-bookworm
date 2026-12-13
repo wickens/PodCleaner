@@ -1,0 +1,5 @@
+# Diagnostic image only: compare Debian Bookworm's FFmpeg with the Pi's host version.
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["ffmpeg"]
